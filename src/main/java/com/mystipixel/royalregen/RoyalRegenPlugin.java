@@ -34,7 +34,7 @@ public final class RoyalRegenPlugin extends JavaPlugin {
         this.messages = new MessageManager(this);
         this.regen = new RegenService(this);
         this.discovery = new DiscoveryService(this);
-        reloadZones();
+        String configError = reloadZones();
 
         RegenListener listener = new RegenListener(this);
         getServer().getPluginManager().registerEvents(listener, this);
@@ -58,7 +58,10 @@ public final class RoyalRegenPlugin extends JavaPlugin {
 
         setupMetrics();
 
-        if (zones.isEmpty()) {
+        if (configError != null) {
+            getLogger().severe("RoyalRegen enabled with NO zones because config.yml doesn't parse (see above)."
+                    + " Fix it and run /royalregen reload.");
+        } else if (zones.isEmpty()) {
             // the shipped config's zones are disabled examples
             getLogger().info("RoyalRegen enabled, no zones active yet. Set the corners of a zone in "
                     + "config.yml, flip enabled: true, then /royalregen reload.");
@@ -90,6 +93,27 @@ public final class RoyalRegenPlugin extends JavaPlugin {
         metrics.addCustomChart(new SimplePie("configured", () -> String.valueOf(!zones.isEmpty())));
         metrics.addCustomChart(new SimplePie("discovery_used",
                 () -> String.valueOf(zones.stream().anyMatch(Zone::announce))));
+    }
+
+    /**
+     * Re-read messages.yml and the zones, for /royalregen reload. Both files are checked first: if either
+     * doesn't parse, neither is reloaded and the names of the broken files are returned; null on success.
+     */
+    public String reloadAll() {
+        java.util.List<String> broken = new java.util.ArrayList<>();
+        for (String name : java.util.List.of("config.yml", "messages.yml")) {
+            String error = yamlError(new java.io.File(getDataFolder(), name));
+            if (error != null) {
+                broken.add(name);
+                getLogger().severe(name + " has an error, so nothing was reloaded; the " + zones.size()
+                        + " zone(s) already loaded stay as they were. Fix it and run /royalregen reload. " + error);
+            }
+        }
+        if (!broken.isEmpty()) {
+            return String.join(", ", broken);
+        }
+        messages.reload();
+        return reloadZones();
     }
 
     /**
