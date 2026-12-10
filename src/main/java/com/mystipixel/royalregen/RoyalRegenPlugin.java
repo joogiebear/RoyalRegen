@@ -92,8 +92,18 @@ public final class RoyalRegenPlugin extends JavaPlugin {
                 () -> String.valueOf(zones.stream().anyMatch(Zone::announce))));
     }
 
-    /** Re-read the zones. Invalid entries are skipped with a reason rather than being fatal. */
-    public void reloadZones() {
+    /**
+     * Re-read the zones. Invalid entries are skipped with a reason rather than being fatal. If config.yml
+     * itself doesn't parse, nothing changes: the zones already loaded stay protected and regenerating,
+     * and the YAML error is returned (and logged) instead of null.
+     */
+    public String reloadZones() {
+        String error = yamlError(new java.io.File(getDataFolder(), "config.yml"));
+        if (error != null) {
+            getLogger().severe("config.yml has an error, so it was not reloaded; the " + zones.size()
+                    + " zone(s) already loaded stay as they were. Fix it and run /royalregen reload. " + error);
+            return error;
+        }
         reloadConfig();
         overrideProtection = getConfig().getBoolean("override-protection", false);
         zones.clear();
@@ -101,7 +111,7 @@ public final class RoyalRegenPlugin extends JavaPlugin {
         ConfigurationSection section = getConfig().getConfigurationSection("zones");
         if (section == null) {
             getLogger().warning("No 'zones:' section in config.yml, nothing will regenerate.");
-            return;
+            return null;
         }
         String explosionSetting = getConfig().getString("explosions");
         Zone.Explosions explosions = Zone.Explosions.parse(explosionSetting, Zone.Explosions.PROTECT);
@@ -125,6 +135,21 @@ public final class RoyalRegenPlugin extends JavaPlugin {
         String warning = overrideIgnoredWarning(overrideProtection, zones);
         if (warning != null) {
             getLogger().warning(warning);
+        }
+        return null;
+    }
+
+    /** The parse error in this YAML file, or null if it reads (or doesn't exist yet). */
+    static String yamlError(java.io.File file) {
+        if (!file.isFile()) {
+            return null;
+        }
+        try {
+            new org.bukkit.configuration.file.YamlConfiguration().load(file);
+            return null;
+        } catch (org.bukkit.configuration.InvalidConfigurationException | java.io.IOException e) {
+            String message = e.getMessage();
+            return message == null ? e.getClass().getSimpleName() : message.strip();
         }
     }
 
