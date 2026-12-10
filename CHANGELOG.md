@@ -1,3 +1,14 @@
+## 2026.50.0 - 2026-12-10
+
+### Fixes
+- keep the loaded zones when config.yml has a YAML error (#15) (`80745e9`)
+- re-sort only the discoverer's zones when saving discovered.yml (`fda2663`)
+- run the tree check once per log break, and not for felled logs (`f2b6fda`)
+- build each pending.yml row once instead of on every save (`163fb63`)
+
+### Other
+- Protect zones from explosions, pistons, fluids and other world damage (#14) (`76b7d09`)
+
 ## 2026.41.2 - 2026-10-11
 
 ### Fixes
