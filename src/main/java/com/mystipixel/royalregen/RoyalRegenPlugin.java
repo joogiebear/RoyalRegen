@@ -34,7 +34,7 @@ public final class RoyalRegenPlugin extends JavaPlugin {
         this.messages = new MessageManager(this);
         this.regen = new RegenService(this);
         this.discovery = new DiscoveryService(this);
-        reloadZones();
+        String configError = reloadZones();
 
         RegenListener listener = new RegenListener(this);
         getServer().getPluginManager().registerEvents(listener, this);
@@ -58,7 +58,10 @@ public final class RoyalRegenPlugin extends JavaPlugin {
 
         setupMetrics();
 
-        if (zones.isEmpty()) {
+        if (configError != null) {
+            getLogger().severe("RoyalRegen enabled with NO zones because config.yml doesn't parse (see above)."
+                    + " Fix it and run /royalregen reload.");
+        } else if (zones.isEmpty()) {
             // the shipped config's zones are disabled examples
             getLogger().info("RoyalRegen enabled, no zones active yet. Set the corners of a zone in "
                     + "config.yml, flip enabled: true, then /royalregen reload.");
@@ -92,8 +95,40 @@ public final class RoyalRegenPlugin extends JavaPlugin {
                 () -> String.valueOf(zones.stream().anyMatch(Zone::announce))));
     }
 
-    /** Re-read the zones. Invalid entries are skipped with a reason rather than being fatal. */
-    public void reloadZones() {
+    /**
+     * Re-read messages.yml and the zones, for /royalregen reload. Both files are checked first: if either
+     * doesn't parse, neither is reloaded and the names of the broken files are returned; null on success.
+     */
+    public String reloadAll() {
+        java.util.List<String> broken = new java.util.ArrayList<>();
+        for (String name : java.util.List.of("config.yml", "messages.yml")) {
+            String error = yamlError(new java.io.File(getDataFolder(), name));
+            if (error != null) {
+                broken.add(name);
+                getLogger().severe(name + " has an error, so nothing was reloaded; the " + zones.size()
+                        + " zone(s) already loaded stay as they were. Fix it and run /royalregen reload. " + error);
+            }
+        }
+        if (!broken.isEmpty()) {
+            return String.join(", ", broken);
+        }
+        messages.reload();
+        return reloadZones();
+    }
+
+    /**
+     * Re-read the zones. Invalid entries are skipped with a reason rather than being fatal. If config.yml
+     * itself doesn't parse, nothing changes: the zones already loaded stay protected and regenerating,
+     * and the YAML error is returned (and logged) instead of null.
+     */
+    public String reloadZones() {
+        String error = yamlError(new java.io.File(getDataFolder(), "config.yml"));
+        if (error != null) {
+            getLogger().severe(zones.isEmpty() ? "config.yml has an error: " + error
+                    : "config.yml has an error, so it was not reloaded; the " + zones.size()
+                    + " zone(s) already loaded stay as they were. Fix it and run /royalregen reload. " + error);
+            return error;
+        }
         reloadConfig();
         overrideProtection = getConfig().getBoolean("override-protection", false);
         zones.clear();
@@ -101,7 +136,7 @@ public final class RoyalRegenPlugin extends JavaPlugin {
         ConfigurationSection section = getConfig().getConfigurationSection("zones");
         if (section == null) {
             getLogger().warning("No 'zones:' section in config.yml, nothing will regenerate.");
-            return;
+            return null;
         }
         String explosionSetting = getConfig().getString("explosions");
         Zone.Explosions explosions = Zone.Explosions.parse(explosionSetting, Zone.Explosions.PROTECT);
@@ -125,6 +160,21 @@ public final class RoyalRegenPlugin extends JavaPlugin {
         String warning = overrideIgnoredWarning(overrideProtection, zones);
         if (warning != null) {
             getLogger().warning(warning);
+        }
+        return null;
+    }
+
+    /** The parse error in this YAML file, or null if it reads (or doesn't exist yet). */
+    static String yamlError(java.io.File file) {
+        if (!file.isFile()) {
+            return null;
+        }
+        try {
+            new org.bukkit.configuration.file.YamlConfiguration().load(file);
+            return null;
+        } catch (org.bukkit.configuration.InvalidConfigurationException | java.io.IOException e) {
+            String message = e.getMessage();
+            return message == null ? e.getClass().getSimpleName() : message.strip();
         }
     }
 

@@ -45,9 +45,13 @@ public final class RoyalRegenCommand implements CommandExecutor, TabCompleter, L
         String action = args.length == 0 ? "status" : args[0].toLowerCase();
         switch (action) {
             case "reload" -> {
-                plugin.messages().reload();
-                plugin.reloadZones();
-                plugin.messages().send(sender, "reloaded", "%zones%", String.valueOf(plugin.zones().size()));
+                String broken = plugin.reloadAll();
+                if (broken != null) {
+                    plugin.messages().send(sender, "reload-failed", "%zones%", String.valueOf(plugin.zones().size()),
+                            "%files%", broken);
+                } else {
+                    plugin.messages().send(sender, "reloaded", "%zones%", String.valueOf(plugin.zones().size()));
+                }
             }
             case "status" -> {
                 plugin.messages().reply(sender, "admin.status.header",

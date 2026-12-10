@@ -22,6 +22,8 @@ no-bone-meal: "&7Bone meal doesn't work here."
 
 # /royalregen reload
 reloaded: "&aRoyalRegen reloaded &f%zones%&a zone(s)."
+# %files%: config.yml and/or messages.yml has a YAML error; the console shows where. Nothing was changed.
+reload-failed: "&c%files% could not be read, so nothing was reloaded. The &f%zones%&c zone(s) already loaded still work. See the console for the line."
 
 # Used for a zone in config.yml that leaves these out. %id% is the zone id, %name% its display-name.
 # display-name is also what /royalregen create writes for a new zone.
