@@ -124,7 +124,8 @@ public final class RoyalRegenPlugin extends JavaPlugin {
     public String reloadZones() {
         String error = yamlError(new java.io.File(getDataFolder(), "config.yml"));
         if (error != null) {
-            getLogger().severe("config.yml has an error, so it was not reloaded; the " + zones.size()
+            getLogger().severe(zones.isEmpty() ? "config.yml has an error: " + error
+                    : "config.yml has an error, so it was not reloaded; the " + zones.size()
                     + " zone(s) already loaded stay as they were. Fix it and run /royalregen reload. " + error);
             return error;
         }
