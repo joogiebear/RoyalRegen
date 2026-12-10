@@ -51,11 +51,44 @@ public final class Zone {
     private final boolean announce;
     private final String discoveryTitle;
     private final String discoverySubtitle;
+    private final Explosions explosions;
+    private final String denyMessage;
+
+    /**
+     * What an explosion does to the zone's blocks.
+     * PROTECT: nothing; every zone block is taken out of the blast.
+     * HARVEST: harvestable blocks the blast reaches are taken without drops and come back on their
+     * timer, as a break would; everything else is still taken out of the blast.
+     */
+    public enum Explosions {
+        PROTECT, HARVEST;
+
+        /** The mode a config value names, {@code fallback} when unset, or null when it names none. */
+        public static Explosions parse(String raw, Explosions fallback) {
+            if (raw == null || raw.isBlank()) {
+                return fallback;
+            }
+            for (Explosions mode : values()) {
+                if (mode.name().equalsIgnoreCase(raw.strip())) {
+                    return mode;
+                }
+            }
+            return null;
+        }
+    }
 
     Zone(String id, String world, boolean wholeWorld,
                  int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
                  long regenMillis, Map<Material, Rule> rules, String displayName, boolean announce,
                  String discoveryTitle, String discoverySubtitle) {
+        this(id, world, wholeWorld, minX, minY, minZ, maxX, maxY, maxZ, regenMillis, rules, displayName,
+                announce, discoveryTitle, discoverySubtitle, Explosions.PROTECT, null);
+    }
+
+    Zone(String id, String world, boolean wholeWorld,
+                 int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                 long regenMillis, Map<Material, Rule> rules, String displayName, boolean announce,
+                 String discoveryTitle, String discoverySubtitle, Explosions explosions, String denyMessage) {
         this.id = id;
         this.world = world;
         this.wholeWorld = wholeWorld;
@@ -71,14 +104,20 @@ public final class Zone {
         this.announce = announce;
         this.discoveryTitle = discoveryTitle;
         this.discoverySubtitle = discoverySubtitle;
+        this.explosions = explosions;
+        this.denyMessage = denyMessage;
     }
 
-    /** Read one zone, or null (with a reason logged) if it can't produce a usable one. */
     /** Text for a zone that leaves it out of config.yml: {@code %id%} and {@code %name%} templates. */
     public record Defaults(String displayName, String discoveryTitle, String discoverySubtitle) {
     }
 
-    public static Zone load(String id, ConfigurationSection sec, Defaults defaults, Logger logger) {
+    /**
+     * Read one zone, or null (with a reason logged) if it can't produce a usable one.
+     * {@code explosionDefault} is the top-level {@code explosions:} setting, for a zone without its own.
+     */
+    public static Zone load(String id, ConfigurationSection sec, Defaults defaults, Explosions explosionDefault,
+                            Logger logger) {
         String world = sec.getString("world", "");
         if (world.isBlank()) {
             logger.warning("Zone '" + id + "' has no world, skipping it.");
@@ -154,15 +193,23 @@ public final class Zone {
         String defaultSubtitle = defaults.discoverySubtitle().replace("%id%", id).replace("%name%", display);
         String title = disc != null ? disc.getString("title", defaultTitle) : defaultTitle;
         String subtitle = disc != null ? disc.getString("subtitle", defaultSubtitle) : defaultSubtitle;
+        Explosions explosions = Explosions.parse(sec.getString("explosions"), explosionDefault);
+        if (explosions == null) {
+            logger.warning("Zone '" + id + "': explosions '" + sec.getString("explosions") + "' isn't protect or"
+                    + " harvest, using " + explosionDefault.name().toLowerCase(Locale.ROOT) + ".");
+            explosions = explosionDefault;
+        }
+        // unset falls back to messages.yml; "" silences the refusal for this zone
+        String denyMessage = sec.isString("deny-message") ? sec.getString("deny-message") : null;
         if (wholeWorld) {
             return new Zone(id, world, true, 0, 0, 0, 0, 0, 0,
-                    zoneMillis, rules, display, announce, title, subtitle);
+                    zoneMillis, rules, display, announce, title, subtitle, explosions, denyMessage);
         }
         return new Zone(id, world, false,
                 Math.min(min.getInt("x"), max.getInt("x")), Math.min(min.getInt("y"), max.getInt("y")),
                 Math.min(min.getInt("z"), max.getInt("z")), Math.max(min.getInt("x"), max.getInt("x")),
                 Math.max(min.getInt("y"), max.getInt("y")), Math.max(min.getInt("z"), max.getInt("z")),
-                zoneMillis, rules, display, announce, title, subtitle);
+                zoneMillis, rules, display, announce, title, subtitle, explosions, denyMessage);
     }
 
     // "none" or "air" means no placeholder; unset falls back
@@ -234,15 +281,18 @@ public final class Zone {
     }
 
     public boolean contains(Block block) {
-        if (!block.getWorld().getName().equalsIgnoreCase(world)) {
+        return contains(block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
+    }
+
+    public boolean contains(String worldName, int x, int y, int z) {
+        if (!worldName.equalsIgnoreCase(world)) {
             return false;
         }
-        if (wholeWorld) {
-            return true;
-        }
-        int x = block.getX();
-        int y = block.getY();
-        int z = block.getZ();
+        return wholeWorld || containsXyz(x, y, z);
+    }
+
+    // the corners only; the caller has matched the world
+    boolean containsXyz(int x, int y, int z) {
         return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
     }
 
@@ -270,6 +320,13 @@ public final class Zone {
 
     public String id() { return id; }
     public String world() { return world; }
+    public int minX() { return minX; }
+    public int minZ() { return minZ; }
+    public int maxX() { return maxX; }
+    public int maxZ() { return maxZ; }
+    public Explosions explosions() { return explosions; }
+    /** This zone's own refusal text for unlisted blocks, or null to use messages.yml. */
+    public String denyMessage() { return denyMessage; }
     public boolean wholeWorld() { return wholeWorld; }
     public long regenMillis() { return regenMillis; }
     public int blockCount() { return rules.size(); }

@@ -22,6 +22,7 @@ public final class RoyalRegenPlugin extends JavaPlugin {
     private static final int BSTATS_PLUGIN_ID = 33889;
 
     private final List<Zone> zones = new ArrayList<>();
+    private ZoneIndex index = ZoneIndex.of(List.of());
     private RegenService regen;
     private MessageManager messages;
     private DiscoveryService discovery;
@@ -35,7 +36,9 @@ public final class RoyalRegenPlugin extends JavaPlugin {
         this.discovery = new DiscoveryService(this);
         reloadZones();
 
-        getServer().getPluginManager().registerEvents(new RegenListener(this), this);
+        RegenListener listener = new RegenListener(this);
+        getServer().getPluginManager().registerEvents(listener, this);
+        getServer().getPluginManager().registerEvents(new ZoneGuardListener(this, listener), this);
 
         RoyalRegenCommand command = new RoyalRegenCommand(this);
         if (getCommand("royalregen") != null) {
@@ -94,10 +97,17 @@ public final class RoyalRegenPlugin extends JavaPlugin {
         reloadConfig();
         overrideProtection = getConfig().getBoolean("override-protection", false);
         zones.clear();
+        index = ZoneIndex.of(List.of());
         ConfigurationSection section = getConfig().getConfigurationSection("zones");
         if (section == null) {
             getLogger().warning("No 'zones:' section in config.yml, nothing will regenerate.");
             return;
+        }
+        String explosionSetting = getConfig().getString("explosions");
+        Zone.Explosions explosions = Zone.Explosions.parse(explosionSetting, Zone.Explosions.PROTECT);
+        if (explosions == null) {
+            getLogger().warning("explosions '" + explosionSetting + "' isn't protect or harvest, using protect.");
+            explosions = Zone.Explosions.PROTECT;
         }
         Zone.Defaults defaults = new Zone.Defaults(messages.get("zone-defaults.display-name"),
                 messages.get("zone-defaults.discovery-title"), messages.get("zone-defaults.discovery-subtitle"));
@@ -106,11 +116,12 @@ public final class RoyalRegenPlugin extends JavaPlugin {
             if (entry == null || !entry.getBoolean("enabled", true)) {
                 continue;
             }
-            Zone zone = Zone.load(id, entry, defaults, getLogger());
+            Zone zone = Zone.load(id, entry, defaults, explosions, getLogger());
             if (zone != null) {
                 zones.add(zone);
             }
         }
+        index = ZoneIndex.of(zones);
         String warning = overrideIgnoredWarning(overrideProtection, zones);
         if (warning != null) {
             getLogger().warning(warning);
@@ -131,28 +142,22 @@ public final class RoyalRegenPlugin extends JavaPlugin {
                 + " for it and set override-protection: false.";
     }
 
-    /** The zone containing this block, or null. */
+    /** The zone containing this block, or null. Where zones overlap, the first in config.yml. */
     public Zone zoneAt(Block block) {
-        for (Zone zone : zones) {
-            if (zone.contains(block)) {
-                return zone;
-            }
-        }
-        return null;
+        return index.at(block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
     }
 
     /** The zone containing this location, or null. Doesn't load the chunk to find out. */
     public Zone zoneAt(Location location) {
-        for (Zone zone : zones) {
-            if (zone.contains(location)) {
-                return zone;
-            }
+        if (location.getWorld() == null) {
+            return null;
         }
-        return null;
+        return index.at(location.getWorld().getName(), location.getBlockX(), location.getBlockY(),
+                location.getBlockZ());
     }
 
     public List<Zone> zones() {
-        return zones;
+        return java.util.Collections.unmodifiableList(zones);
     }
 
     /** Whether a harvest the world's protection cancelled is revived. See {@link RegenListener}. */

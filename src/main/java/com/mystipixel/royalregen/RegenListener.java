@@ -100,7 +100,7 @@ public final class RegenListener implements Listener {
         if (rule == null) {
             // the world's protection may be opened for this area, so we do the denying
             event.setCancelled(true);
-            tell(player, "not-harvestable");
+            refuse(player, zone);
             return;
         }
         if (plugin.regen().isPending(block)) {
@@ -131,27 +131,44 @@ public final class RegenListener implements Listener {
         }
     }
 
-    // WorldGuard has no armour stand flag, so not placing them is their only protection. Boats and
-    // minecarts also come through here and are deliberately allowed.
+    // WorldGuard has no armour stand flag, so not placing them is their only protection. End crystals
+    // and TNT minecarts blow up zone blocks (and a crystal sits happily on a bedrock placeholder).
+    // Boats and other minecarts also come through here and are deliberately allowed.
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityPlace(EntityPlaceEvent event) {
-        if (event.getEntityType() != EntityType.ARMOR_STAND) {
+        EntityType type = event.getEntityType();
+        boolean breaksBlocks = type == EntityType.END_CRYSTAL || type == EntityType.TNT_MINECART;
+        if (type != EntityType.ARMOR_STAND && !breaksBlocks) {
             return;
         }
         Player player = event.getPlayer();
-        if (player == null || editing(player)) {
+        if (player != null ? editing(player) : !breaksBlocks) {
             return;
         }
-        if (plugin.zoneAt(event.getBlock()) != null) {
+        if (plugin.zoneAt(event.getBlock()) != null
+                || plugin.zoneAt(event.getEntity().getLocation().getBlock()) != null) {
             event.setCancelled(true);
-            plugin.messages().send(player, "no-building");
+            if (player != null) {
+                plugin.messages().send(player, "no-building");
+            }
         }
     }
 
+    // the zone's own deny-message when it has one, otherwise messages.yml
+    private void refuse(Player player, Zone zone) {
+        if (zone.denyMessage() != null) {
+            if (!felling) {
+                plugin.messages().sendText(player, zone.denyMessage(), "%zone%", zone.displayName());
+            }
+            return;
+        }
+        tell(player, "not-harvestable", "%zone%", zone.displayName());
+    }
+
     // silent for logs a felling breaks on the player's behalf, or a tree sends a line per refused log
-    private void tell(Player player, String key) {
+    private void tell(Player player, String key, String... replacements) {
         if (!felling) {
-            plugin.messages().send(player, key);
+            plugin.messages().send(player, key, replacements);
         }
     }
 
@@ -409,6 +426,23 @@ public final class RegenListener implements Listener {
                 plugin.getLogger().warning("Brush command failed (" + line + "): " + e.getMessage());
             }
         }
+    }
+
+    /**
+     * Whether an explosion may harvest this block in a zone set to {@code explosions: harvest}: the
+     * checks a player's break passes, minus the ones a blast can't honour. Brushable blocks pay out
+     * only to a brush, and a stacked plant would pop the rest of its column as drops.
+     */
+    boolean blastCanTake(Zone zone, Block block) {
+        Material type = block.getType();
+        Zone.Rule rule = zone.rule(type);
+        if (rule == null || rule.brush() != null || STACKED.contains(type) || plugin.regen().isPending(block)) {
+            return false;
+        }
+        if (rule.requireMature() && !isMature(block)) {
+            return false;
+        }
+        return !rule.requireLeaves() || isTree(block);
     }
 
     // the blocks above pop on physics without an event, so record them here or only one comes back

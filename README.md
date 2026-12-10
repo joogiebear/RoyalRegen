@@ -86,6 +86,13 @@ Each zone can also announce itself when a player walks, rides or teleports in â€
 visit, the display name after that. Set `discovery.enabled: false` to turn that off. A zone without its own
 `display-name`, `discovery.title` or `discovery.subtitle` uses `zone-defaults` in `messages.yml`.
 
+Zone-level options besides the block list:
+
+| Option | Meaning |
+|---|---|
+| `explosions` | `protect` (default) or `harvest`; overrides the top-level `explosions:` for this zone. See below. |
+| `deny-message` | This zone's own text for breaking an unlisted block, instead of `not-harvestable` in `messages.yml`. `%zone%` is the display name; `""` says nothing. |
+
 Give zones a generous vertical range if the terrain is uneven; fields terraced down a hillside will
 otherwise lose their lower rows.
 
@@ -160,6 +167,23 @@ royalregen.fell     default: false   Fell whole trees on logs with fell: true
 **Soil and leaves stay put inside zones.** Trampling (by players or mobs), farmland drying out, and leaf
 decay are all cancelled. None of them is a block break, so no amount of regeneration would bring back a
 field or a tree canopy they had destroyed.
+
+**The world can't take a zone apart either.** None of these is a player's break, so whatever they took
+would never be queued to come back:
+
+- *Explosions* (TNT, creepers, end crystals, beds, respawn anchors, withers, the dragon) skip every zone
+  block. With `explosions: harvest` (top level or per zone) a blast instead harvests the listed blocks it
+  reaches, with **no drops** so TNT isn't a farm, and they return on their timer. Unripe crops, logs failing
+  `require-leaves`, waiting blocks, suspicious blocks, stacked plants and unlisted blocks are still spared.
+- *Pistons* won't push or pull anything in, into or out of a zone.
+- *Water and lava* don't flow into a zone from outside. Inside one they only spread to open air, never
+  over a block or into a harvested spot waiting for its block.
+- *Fire* doesn't burn or ignite inside a zone; grass, mycelium and sculk don't take over its blocks.
+- *Mobs and falling blocks* (endermen, withers, ravagers, villagers, sheep, projectiles, sand and gravel)
+  don't change zone blocks.
+- *Bone meal* can't ripen a crop that is still waiting to return, or spread plants over a zone.
+- *End crystals, TNT minecarts and armour stands* can't be placed in a zone; dispensers can't pour
+  liquid, light fire or place blocks into one.
 
 **Pending blocks are restored on shutdown**, so a restart never leaves a field full of bare stems. They
 are also saved every few seconds, so a crash doesn't lose them either.

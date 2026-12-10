@@ -24,6 +24,18 @@
 #        max are affected; whole-world zones ignore it and a warning is logged.
 override-protection: false
 
+# What an explosion (TNT, creepers, end crystals, beds, withers...) does inside
+# a zone. A zone can set its own 'explosions:' to override this.
+# protect: nothing. Zone blocks are taken out of the blast and stay put.
+# harvest: listed blocks the blast reaches are harvested and come back on their
+#          timer, with NO drops, so TNT can't be used to farm a zone. Unripe
+#          crops, logs failing require-leaves, blocks still waiting to return,
+#          suspicious blocks and stacked plants (cane, cactus...) are protected,
+#          as is everything that isn't listed.
+# Pistons, flowing water and lava, fire, endermen, withers, ravagers and other
+# mobs never change a zone's blocks, whatever this says.
+explosions: protect
+
 # For logs with 'fell: true': breaking one brings the rest of the connected tree
 # down, a few logs per tick, and never past the edge of the zone.
 felling:
@@ -56,6 +68,10 @@ zones:
 
     # How long until a harvested block returns. Decimals are fine.
     regen-seconds: 45
+
+    # Optional: this zone's own text for breaking a block that isn't listed
+    # (otherwise not-harvestable in messages.yml). "" says nothing.
+    # deny-message: "&cOnly ripe crops can be harvested in %zone%&c."
 
     # Only these are harvestable here. Per-block options, all optional:
     #
@@ -103,6 +119,9 @@ zones:
 
     # Mined ore shows as bedrock until it comes back. The placeholder can't be broken.
     placeholder: bedrock
+
+    # Optional: overrides the top-level explosions: setting for this zone only.
+    # explosions: protect
 
     # Vanilla drops, so Fortune still works.
     blocks:
