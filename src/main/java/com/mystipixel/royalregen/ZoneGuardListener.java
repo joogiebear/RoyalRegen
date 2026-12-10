@@ -1,5 +1,6 @@
 package com.mystipixel.royalregen;
 
+import org.bukkit.ExplosionResult;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -7,6 +8,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.Directional;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -14,23 +16,29 @@ import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFertilizeEvent;
+import org.bukkit.event.block.BlockFormEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.block.SpongeAbsorbEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.world.StructureGrowEvent;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 /**
  * Keeps the world itself from changing a zone. Players are held back by {@link RegenListener}; this
- * covers what has no player behind it: explosions, pistons, flowing liquid, fire, mobs and dispensers.
+ * covers what has no player behind it: explosions, pistons, flowing liquid, fire, mobs, dispensers,
+ * forming blocks, growing trees and sponges.
  * None of these fire a break event, so anything they took would never be queued to come back.
  */
 public final class ZoneGuardListener implements Listener {
@@ -47,26 +55,57 @@ public final class ZoneGuardListener implements Listener {
         this.regen = regen;
     }
 
-    // HIGHEST so the blast list is final when we take zone blocks out of it, and a protection plugin
-    // that cancels the whole explosion first leaves nothing to harvest
+    // Zone blocks come out of the blast list at HIGHEST, so nothing later breaks or drops them; what a
+    // harvest zone lets the blast take is only harvested at MONITOR, once no plugin can still cancel
+    // the explosion. Keyed by the event itself; MONITOR always takes its entry out, cancelled or not.
+    private final Map<Event, List<Taken>> harvests = new IdentityHashMap<>();
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
-        explode(event.blockList());
+        explode(event, event.blockList(), event.getExplosionResult());
     }
 
     // beds in the nether, respawn anchors in the overworld
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
-        explode(event.blockList());
+        explode(event, event.blockList(), event.getExplosionResult());
     }
 
-    private void explode(List<Block> blast) {
+    // Not ignoreCancelled: a plugin cancelling after HIGHEST must still clear this event's entry. A
+    // cancelled explosion harvests nothing.
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onEntityExplodeDone(EntityExplodeEvent event) {
+        harvest(event, event.isCancelled());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onBlockExplodeDone(BlockExplodeEvent event) {
+        harvest(event, event.isCancelled());
+    }
+
+    private void explode(Event event, List<Block> blast, ExplosionResult result) {
+        harvests.remove(event);
         if (blast.isEmpty() || plugin.zones().isEmpty()) {
             return;
         }
-        for (Taken taken : shield(blast, plugin::zoneAt, regen::blastCanTake)) {
-            Block block = taken.block();
-            Zone.Rule rule = taken.zone().rule(block.getType());
+        List<Taken> taken = shield(blast, plugin::zoneAt, regen::blastCanTake, harvests(result));
+        if (!taken.isEmpty()) {
+            harvests.put(event, taken);
+        }
+    }
+
+    private void harvest(Event event, boolean cancelled) {
+        List<Taken> taken = harvests.remove(event);
+        if (taken == null || cancelled) {
+            return;
+        }
+        for (Taken t : taken) {
+            Block block = t.block();
+            Zone.Rule rule = t.zone().rule(block.getType());
+            // something between HIGHEST and here changed the block, or another blast already took it
+            if (rule == null || plugin.regen().isPending(block)) {
+                continue;
+            }
             // records the block first; it was taken out of the blast list, so setting it to air
             // ourselves is what keeps it from dropping
             plugin.regen().harvest(block, rule.regenMillis(), rule.placeholder());
@@ -75,10 +114,20 @@ public final class ZoneGuardListener implements Listener {
     }
 
     /**
-     * Take every zone block out of {@code blast}, so the explosion neither breaks nor drops it. Returns
-     * the ones a zone set to {@code explosions: harvest} lets the blast harvest instead.
+     * Whether a blast with this result breaks blocks. Wind charges trigger them (doors, buttons) and
+     * leave them standing, and a KEEP explosion breaks nothing, so neither may harvest a zone.
      */
-    static List<Taken> shield(List<Block> blast, Function<Block, Zone> zoneAt, BiPredicate<Zone, Block> canTake) {
+    static boolean harvests(ExplosionResult result) {
+        return result == ExplosionResult.DESTROY || result == ExplosionResult.DESTROY_WITH_DECAY;
+    }
+
+    /**
+     * Take every zone block out of {@code blast}, so the explosion neither breaks nor drops it. When the
+     * blast breaks blocks ({@code harvest}), returns the ones a zone set to {@code explosions: harvest}
+     * lets it harvest instead.
+     */
+    static List<Taken> shield(List<Block> blast, Function<Block, Zone> zoneAt, BiPredicate<Zone, Block> canTake,
+                              boolean harvest) {
         List<Taken> taken = new ArrayList<>();
         Iterator<Block> it = blast.iterator();
         while (it.hasNext()) {
@@ -88,7 +137,7 @@ public final class ZoneGuardListener implements Listener {
                 continue;
             }
             it.remove();
-            if (zone.explosions() == Zone.Explosions.HARVEST && canTake.test(zone, block)) {
+            if (harvest && zone.explosions() == Zone.Explosions.HARVEST && canTake.test(zone, block)) {
                 taken.add(new Taken(block, zone));
             }
         }
@@ -147,6 +196,47 @@ public final class ZoneGuardListener implements Listener {
             return true;
         }
         return from == to && !toPending && toOpen;
+    }
+
+    // Lava meeting water (cobblestone, stone, obsidian, basalt), water freezing, concrete powder setting,
+    // snow golems and frost walker. Snow settling on open air is left alone; filling a harvested spot
+    // or turning a zone block into something else is not.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onForm(BlockFormEvent event) {
+        Block block = event.getBlock();
+        if (plugin.zoneAt(block) == null) {
+            return;
+        }
+        if (!block.isEmpty() || plugin.regen().isPending(block)) {
+            event.setCancelled(true);
+        }
+    }
+
+    // A tree or huge mushroom growing into a zone would overwrite its blocks or fill waiting spots. A
+    // sapling that is itself a listed block of its zone may still grow there (regrowing a sapling is
+    // the admin's choice), but never over a waiting spot or into another zone.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onStructureGrow(StructureGrowEvent event) {
+        if (plugin.zones().isEmpty()) {
+            return;
+        }
+        Block origin = event.getLocation().getBlock();
+        Zone own = plugin.zoneAt(origin);
+        Zone grows = own != null && own.rule(origin.getType()) != null ? own : null;
+        event.getBlocks().removeIf(state -> {
+            Block block = state.getBlock();
+            Zone zone = plugin.zoneAt(block);
+            return zone != null && (zone != grows || plugin.regen().isPending(block));
+        });
+    }
+
+    // a sponge outside a zone drying out a farm's irrigation, or the water a zone's crops need
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onSpongeAbsorb(SpongeAbsorbEvent event) {
+        if (plugin.zones().isEmpty()) {
+            return;
+        }
+        event.getBlocks().removeIf(state -> plugin.zoneAt(state.getBlock()) != null);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

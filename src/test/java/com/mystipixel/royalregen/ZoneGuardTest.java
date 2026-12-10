@@ -1,5 +1,6 @@
 package com.mystipixel.royalregen;
 
+import org.bukkit.ExplosionResult;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -57,7 +58,7 @@ class ZoneGuardTest {
         Block outside = block(10, 1, 1);
         List<Block> blast = new ArrayList<>(List.of(inside, outside, edge));
 
-        List<ZoneGuardListener.Taken> taken = ZoneGuardListener.shield(blast, lookup(mine), (z, b) -> true);
+        List<ZoneGuardListener.Taken> taken = ZoneGuardListener.shield(blast, lookup(mine), (z, b) -> true, true);
 
         assertEquals(List.of(outside), blast);
         assertTrue(taken.isEmpty());
@@ -72,7 +73,7 @@ class ZoneGuardTest {
         List<Block> blast = new ArrayList<>(List.of(ore, unlisted, outside));
 
         List<ZoneGuardListener.Taken> taken = ZoneGuardListener.shield(blast, lookup(mine),
-                (z, b) -> b == ore);
+                (z, b) -> b == ore, true);
 
         // neither zone block is left for the explosion to break, so neither can drop
         assertEquals(List.of(outside), blast);
@@ -91,11 +92,50 @@ class ZoneGuardTest {
         List<Block> blast = new ArrayList<>(List.of(a, b));
 
         List<ZoneGuardListener.Taken> taken = ZoneGuardListener.shield(blast, lookup(protectedMine, farmedMine),
-                (z, blk) -> true);
+                (z, blk) -> true, true);
 
         assertTrue(blast.isEmpty());
         assertEquals(1, taken.size());
         assertSame(b, taken.get(0).block());
+    }
+
+    @Test
+    void aBlastThatBreaksNothingOnlyShields() {
+        Zone farm = zone("farm", Zone.Explosions.HARVEST);
+        Block crop = block(1, 1, 1);
+        Block outside = block(-1, 1, 1);
+        List<Block> blast = new ArrayList<>(List.of(crop, outside));
+
+        // a wind charge lists the blocks it reaches, but only triggers them
+        List<ZoneGuardListener.Taken> taken = ZoneGuardListener.shield(blast, lookup(farm), (z, b) -> true,
+                ZoneGuardListener.harvests(ExplosionResult.TRIGGER_BLOCK));
+
+        assertEquals(List.of(outside), blast);
+        assertTrue(taken.isEmpty());
+    }
+
+    @Test
+    void onlyDestroyingBlastsHarvest() {
+        assertTrue(ZoneGuardListener.harvests(ExplosionResult.DESTROY));
+        assertTrue(ZoneGuardListener.harvests(ExplosionResult.DESTROY_WITH_DECAY));
+        assertFalse(ZoneGuardListener.harvests(ExplosionResult.TRIGGER_BLOCK));
+        assertFalse(ZoneGuardListener.harvests(ExplosionResult.KEEP));
+        assertFalse(ZoneGuardListener.harvests(null));
+    }
+
+    @Test
+    void blastsNeverTakeHalfOfABlock() {
+        for (Material type : Set.of(Material.SUNFLOWER, Material.LILAC, Material.ROSE_BUSH, Material.PEONY,
+                Material.TALL_GRASS, Material.LARGE_FERN, Material.TALL_SEAGRASS, Material.PITCHER_PLANT,
+                Material.PITCHER_CROP, Material.SMALL_DRIPLEAF, Material.OAK_DOOR, Material.IRON_DOOR,
+                Material.RED_BED, Material.WHITE_BED, Material.CAVE_VINES_PLANT, Material.CHORUS_PLANT)) {
+            assertTrue(RegenListener.multiBlock(type), type.name());
+        }
+        for (Material type : Set.of(Material.WHEAT, Material.CARROTS, Material.POPPY, Material.SHORT_GRASS,
+                Material.IRON_ORE, Material.OAK_TRAPDOOR, Material.OAK_STAIRS, Material.OAK_LOG,
+                Material.FARMLAND)) {
+            assertFalse(RegenListener.multiBlock(type), type.name());
+        }
     }
 
     @Test

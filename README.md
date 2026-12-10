@@ -174,8 +174,12 @@ would never be queued to come back:
 - *Explosions* (TNT, creepers, end crystals, beds, respawn anchors, withers, the dragon) skip every zone
   block. With `explosions: harvest` (top level or per zone) a blast instead harvests the listed blocks it
   reaches, with **no drops** so TNT isn't a farm, and they return on their timer. Unripe crops, logs failing
-  `require-leaves`, waiting blocks, suspicious blocks, stacked plants and unlisted blocks are still spared.
-- *Pistons* won't push or pull anything in, into or out of a zone.
+  `require-leaves`, waiting blocks, suspicious blocks, stacked plants, two-block plants (tall flowers, tall
+  grass, pitcher plants), doors, beds and unlisted blocks are still spared. Wind charges only shield: they
+  never harvest, since they don't break blocks outside a zone either.
+- *Pistons* won't push or pull anything in, into or out of a zone. A piston is blocked whenever its head or
+  any block it moves touches a zone, in front of or behind it along the push, so pistons built against a
+  zone's edge stop working too, even when they push away from it.
 - *Water and lava* don't flow into a zone from outside. Inside one they only spread to open air, never
   over a block or into a harvested spot waiting for its block.
 - *Fire* doesn't burn or ignite inside a zone; grass, mycelium and sculk don't take over its blocks.
@@ -183,7 +187,17 @@ would never be queued to come back:
   don't change zone blocks.
 - *Bone meal* can't ripen a crop that is still waiting to return, or spread plants over a zone.
 - *End crystals, TNT minecarts and armour stands* can't be placed in a zone; dispensers can't pour
-  liquid, light fire or place blocks into one.
+  liquid, light fire or place blocks into one. Any dropper or dispenser *facing* into a zone is blocked
+  for those items, wherever it stands.
+- *Forming blocks* (lava meeting water, ice, concrete) don't change zone blocks or fill a waiting spot;
+  snow may still settle on open air.
+- *Trees and huge mushrooms* don't grow into a zone, unless the sapling is itself a listed block of that
+  zone, and even then never over a waiting spot. *Sponges* don't soak up a zone's water.
+
+A **whole-world zone** (no `min`/`max`) makes all of this apply to the entire world: no fire spreads or
+burns, no portal can be lit (except by players in creative or with
+`royalregen.bypass`), endermen, sheep, villagers and falling blocks change nothing, and so on,
+everywhere in that world.
 
 **Pending blocks are restored on shutdown**, so a restart never leaves a field full of bare stems. They
 are also saved every few seconds, so a crash doesn't lose them either.
