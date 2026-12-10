@@ -32,6 +32,8 @@ override-protection: false
 #          crops, logs failing require-leaves, blocks still waiting to return,
 #          suspicious blocks and stacked plants (cane, cactus...) are protected,
 #          as is everything that isn't listed.
+# Either way, blocks right next to a zone are kept too, so a blast outside
+# can't pop a flower or door inside by breaking the block it stands on.
 # Pistons, flowing water and lava, fire, endermen, withers, ravagers and other
 # mobs never change a zone's blocks, whatever this says.
 explosions: protect

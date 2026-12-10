@@ -115,6 +115,28 @@ class ZoneGuardTest {
     }
 
     @Test
+    void blocksHoldingUpAZoneStayOutOfTheBlast() {
+        Zone farm = zone("farm", Zone.Explosions.HARVEST);
+        ZoneIndex index = ZoneIndex.of(List.of(farm));
+        Block soil = block(1, -1, 1);
+        Block wall = block(-1, 4, 4);
+        Block away = block(-1, -1, 1);
+        List<Block> blast = new ArrayList<>(List.of(soil, wall, away));
+
+        ZoneGuardListener.keepSupports(blast, b -> {
+            int[][] sides = {{0, 1, 0}, {0, -1, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+            for (int[] d : sides) {
+                if (index.at("hub", b.getX() + d[0], b.getY() + d[1], b.getZ() + d[2]) != null) {
+                    return true;
+                }
+            }
+            return false;
+        });
+
+        assertEquals(List.of(away), blast);
+    }
+
+    @Test
     void onlyDestroyingBlastsHarvest() {
         assertTrue(ZoneGuardListener.harvests(ExplosionResult.DESTROY));
         assertTrue(ZoneGuardListener.harvests(ExplosionResult.DESTROY_WITH_DECAY));

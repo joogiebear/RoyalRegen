@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Keeps the world itself from changing a zone. Players are held back by {@link RegenListener}; this
@@ -89,6 +90,7 @@ public final class ZoneGuardListener implements Listener {
             return;
         }
         List<Taken> taken = shield(blast, plugin::zoneAt, regen::blastCanTake, harvests(result));
+        keepSupports(blast, this::touchesZone);
         if (!taken.isEmpty()) {
             harvests.put(event, taken);
         }
@@ -143,6 +145,27 @@ public final class ZoneGuardListener implements Listener {
         }
         return taken;
     }
+
+    /**
+     * Take out of {@code blast} every block next to a zone. Plants, doors, torches and lanterns in a
+     * zone hang on or stand on the block beside them, and sand falls when the block under it goes, so
+     * blowing up the support outside the zone would still pop or drop what is inside it.
+     */
+    static void keepSupports(List<Block> blast, Predicate<Block> touchesZone) {
+        blast.removeIf(touchesZone);
+    }
+
+    private boolean touchesZone(Block block) {
+        for (BlockFace face : NEIGHBOURS) {
+            if (plugin.zoneAt(block.getRelative(face)) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final BlockFace[] NEIGHBOURS = {BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH,
+            BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST};
 
     // the list holds blocks pushed and blocks the head will break (crops, torches); a block landing in a
     // zone would overwrite whatever is there, and a placeholder would be pushed away for good

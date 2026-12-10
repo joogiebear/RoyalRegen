@@ -176,7 +176,8 @@ would never be queued to come back:
   reaches, with **no drops** so TNT isn't a farm, and they return on their timer. Unripe crops, logs failing
   `require-leaves`, waiting blocks, suspicious blocks, stacked plants, two-block plants (tall flowers, tall
   grass, pitcher plants), doors, beds and unlisted blocks are still spared. Wind charges only shield: they
-  never harvest, since they don't break blocks outside a zone either.
+  never harvest, since they don't break blocks outside a zone either. Blocks right next to a zone are
+  spared too, so a blast outside can't pop a flower or door by breaking the block it stands on.
 - *Pistons* won't push or pull anything in, into or out of a zone. A piston is blocked whenever its head or
   any block it moves touches a zone, in front of or behind it along the push, so pistons built against a
   zone's edge stop working too, even when they push away from it.
