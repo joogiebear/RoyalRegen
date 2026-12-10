@@ -11,12 +11,18 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 /**
  * Player-facing text from {@code messages.yml}. The jar's copy backs every missing key; blank text
  * silences a message.
  */
 public final class MessageManager {
+
+    // Shipped wording later replaced. A server file still holding one word for word never chose it, so
+    // it gets the current default; a file that reworded the key keeps its own text.
+    static final Map<String, String> RETIRED_DEFAULTS = Map.of(
+            "not-harvestable", "&cYou can only harvest crops here.");
 
     private final JavaPlugin plugin;
     private volatile YamlConfiguration messages;
@@ -32,6 +38,7 @@ public final class MessageManager {
             plugin.saveResource("messages.yml", false);
         }
         YamlConfiguration loaded = YamlConfiguration.loadConfiguration(file);
+        retireOldDefaults(loaded);
         try (InputStream in = plugin.getResource("messages.yml")) {
             if (in != null) {
                 loaded.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8)));
@@ -45,6 +52,23 @@ public final class MessageManager {
     /** The text for a key, with replacements given as token/value pairs ({@code "%zones%", "3"}). */
     public String get(String key, String... replacements) {
         return format(messages.getString(key), replacements);
+    }
+
+    /** Drop keys that still hold a retired default, so the jar's current wording backs them. */
+    static void retireOldDefaults(YamlConfiguration loaded) {
+        RETIRED_DEFAULTS.forEach((key, old) -> {
+            if (old.equals(loaded.getString(key))) {
+                loaded.set(key, null);
+            }
+        });
+    }
+
+    /** Text that doesn't come from messages.yml (a zone's own setting), after the prefix. */
+    public void sendText(CommandSender target, String raw, String... replacements) {
+        String text = format(raw, replacements);
+        if (!text.isBlank()) {
+            target.sendMessage(Text.chat(messages.getString("prefix", "") + text));
+        }
     }
 
     /** A player message, after the configured prefix. */

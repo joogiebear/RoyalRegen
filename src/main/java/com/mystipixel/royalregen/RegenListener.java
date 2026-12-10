@@ -8,7 +8,12 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BrushableBlock;
 import org.bukkit.block.data.Ageable;
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Brushable;
+import org.bukkit.block.data.type.Bed;
+import org.bukkit.block.data.type.Stairs;
+import org.bukkit.block.data.type.TrapDoor;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -64,6 +69,16 @@ public final class RegenListener implements Listener {
             Material.BAMBOO, Material.KELP, Material.KELP_PLANT,
             Material.TWISTING_VINES, Material.TWISTING_VINES_PLANT);
 
+    // Two-block plants, hanging columns and other blocks a blast can't take one piece of: setting one
+    // half to air pops the other on the next physics update, and that drop is never recorded.
+    // Doors and beds are matched by name in multiBlock.
+    private static final Set<Material> MULTI_BLOCK = EnumSet.of(Material.SUNFLOWER, Material.LILAC,
+            Material.ROSE_BUSH, Material.PEONY, Material.TALL_GRASS, Material.LARGE_FERN,
+            Material.TALL_SEAGRASS, Material.PITCHER_PLANT, Material.PITCHER_CROP, Material.SMALL_DRIPLEAF,
+            Material.BIG_DRIPLEAF, Material.BIG_DRIPLEAF_STEM, Material.CAVE_VINES, Material.CAVE_VINES_PLANT,
+            Material.WEEPING_VINES, Material.WEEPING_VINES_PLANT, Material.CHORUS_PLANT, Material.CHORUS_FLOWER,
+            Material.POINTED_DRIPSTONE, Material.SCAFFOLDING, Material.PISTON_HEAD, Material.MOVING_PISTON);
+
     /** Lets a player edit a zone's protected blocks without switching gamemode. */
     public static final String BYPASS = "royalregen.bypass";
 
@@ -100,7 +115,7 @@ public final class RegenListener implements Listener {
         if (rule == null) {
             // the world's protection may be opened for this area, so we do the denying
             event.setCancelled(true);
-            tell(player, "not-harvestable");
+            refuse(player, zone);
             return;
         }
         if (plugin.regen().isPending(block)) {
@@ -131,27 +146,44 @@ public final class RegenListener implements Listener {
         }
     }
 
-    // WorldGuard has no armour stand flag, so not placing them is their only protection. Boats and
-    // minecarts also come through here and are deliberately allowed.
+    // WorldGuard has no armour stand flag, so not placing them is their only protection. End crystals
+    // and TNT minecarts blow up zone blocks (and a crystal sits happily on a bedrock placeholder).
+    // Boats and other minecarts also come through here and are deliberately allowed.
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityPlace(EntityPlaceEvent event) {
-        if (event.getEntityType() != EntityType.ARMOR_STAND) {
+        EntityType type = event.getEntityType();
+        boolean breaksBlocks = type == EntityType.END_CRYSTAL || type == EntityType.TNT_MINECART;
+        if (type != EntityType.ARMOR_STAND && !breaksBlocks) {
             return;
         }
         Player player = event.getPlayer();
-        if (player == null || editing(player)) {
+        if (player != null ? editing(player) : !breaksBlocks) {
             return;
         }
-        if (plugin.zoneAt(event.getBlock()) != null) {
+        if (plugin.zoneAt(event.getBlock()) != null
+                || plugin.zoneAt(event.getEntity().getLocation().getBlock()) != null) {
             event.setCancelled(true);
-            plugin.messages().send(player, "no-building");
+            if (player != null) {
+                plugin.messages().send(player, "no-building");
+            }
         }
     }
 
+    // the zone's own deny-message when it has one, otherwise messages.yml
+    private void refuse(Player player, Zone zone) {
+        if (zone.denyMessage() != null) {
+            if (!felling) {
+                plugin.messages().sendText(player, zone.denyMessage(), "%zone%", zone.displayName());
+            }
+            return;
+        }
+        tell(player, "not-harvestable", "%zone%", zone.displayName());
+    }
+
     // silent for logs a felling breaks on the player's behalf, or a tree sends a line per refused log
-    private void tell(Player player, String key) {
+    private void tell(Player player, String key, String... replacements) {
         if (!felling) {
-            plugin.messages().send(player, key);
+            plugin.messages().send(player, key, replacements);
         }
     }
 
@@ -409,6 +441,38 @@ public final class RegenListener implements Listener {
                 plugin.getLogger().warning("Brush command failed (" + line + "): " + e.getMessage());
             }
         }
+    }
+
+    /**
+     * Whether an explosion may harvest this block in a zone set to {@code explosions: harvest}: the
+     * checks a player's break passes, minus the ones a blast can't honour. Brushable blocks pay out
+     * only to a brush, a stacked plant would pop the rest of its column as drops, and taking one half of a
+     * tall flower, door or bed pops the other.
+     */
+    boolean blastCanTake(Zone zone, Block block) {
+        Material type = block.getType();
+        Zone.Rule rule = zone.rule(type);
+        if (rule == null || rule.brush() != null || STACKED.contains(type) || multiBlock(type)
+                || plugin.regen().isPending(block)) {
+            return false;
+        }
+        // anything two-halved the list above doesn't know of yet; stairs and trapdoors only use the
+        // word for top or bottom placement and stand alone
+        BlockData data = block.getBlockData();
+        if (data instanceof Bed || (data instanceof Bisected && !(data instanceof Stairs)
+                && !(data instanceof TrapDoor))) {
+            return false;
+        }
+        if (rule.requireMature() && !isMature(block)) {
+            return false;
+        }
+        return !rule.requireLeaves() || isTree(block);
+    }
+
+    /** Blocks that are one piece of a larger one, which a blast must never take on their own. */
+    static boolean multiBlock(Material type) {
+        String name = type.name();
+        return MULTI_BLOCK.contains(type) || name.endsWith("_BED") || name.endsWith("_DOOR");
     }
 
     // the blocks above pop on physics without an event, so record them here or only one comes back
